@@ -1,0 +1,6 @@
+./venv
+venv
+.gitignore
+.env.exmaple
+__pycache__
+.black

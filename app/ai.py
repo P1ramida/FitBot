@@ -1,55 +1,46 @@
 import os
 from dotenv import load_dotenv
 from openai import AsyncClient
+from .texts import IMAGE_PROMPT, TEXT_PROMT
 
 load_dotenv(override=True)
 
-client = AsyncClient(
+image_client = AsyncClient(
     base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("AI_TOKEN"),
+    api_key=os.getenv("AI_IMAGE_TOKEN"),
+)
+
+text_client = AsyncClient(
+    base_url='https://openrouter.ai/api/v1',
+    api_key=os.getenv("AI_TEXT_TOKEN")
 )
 
 
-async def photo_recognition( * , file_url: str, task_name: str, task_description: str, goal: str = None) -> str:
+
+async def photo_recognition( * , 
+    file_url: str, 
+    task_name: str, 
+    task_description: str, 
+    goal: str = None,
+    age: int,
+    weight: float,
+
+    ) -> str:
     try:
-        text_prompt = f"""
-Ты — ассистент, который анализирует изображение и оценивает, соответствует ли оно заданию.
-
-ЗАДАНИЕ: {task_name}
-ОПИСАНИЕ ЗАДАНИЯ: {task_description}
-
-Правила:
-1. Если изображение полностью не соответствует заданию, например:
-   - Задание — фото еды, а на фото машина или что-то совершенно не связанное с едой.
-   - Задание — фото шагомера, а на фото предмет, не связанный с шагомером.
-   В таких случаях верни строго "False" (строкой).
-
-2. Если изображение тематически связано с заданием, но не идеально соответствует (например, фото жирной еды вместо завтрака), 
-   то не возвращай "False", а дай подробные рекомендации и комментарии, учитывая цель пользователя:
-   ({goal or "цель не указана"}).
-   Добавь в ответ дружелюбные смайлики 😊👍 и, если речь идёт о еде, примерно подсчитай и укажи КБЖУ (калории, белки, жиры, углеводы).
-
-3. Если задание требует распознать цифры (например, фото шагомера или весов), и изображение подходит,
-   то попытайся распознать цифры и дать оценку по заданию и описанию, добавь эмодзи для большей вовлечённости.
-
-4. Не используй "False", если изображение близко по тематике, даже если не идеально. "False" — только для полного несоответствия.
-
-Ответ должен быть:
-- Либо подробной оценкой и рекомендациями с дружелюбными смайликами и подсчётом КБЖУ, где уместно.
-- Либо строкой "False" (без кавычек) при полном несоответствии.
-
----
-
-Пожалуйста, анализируй внимательно изображение по заданию и следуй этим правилам.
-"""
-
-        completion = await client.chat.completions.create(
+        formated_promt = IMAGE_PROMPT.format(
+            task_name=task_name,
+            task_description=task_description,
+            goal=goal or "цель не указана",
+            age=age or "возраст не указан",
+            weight=weight or "вес не указан",
+        )
+        completion = await image_client.chat.completions.create(
             model="google/gemini-2.5-flash-image-preview",
             messages=[
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": text_prompt},
+                        {"type": "text", "text": formated_promt},
                         {"type": "image_url", "image_url": {"url": file_url}},
                     ],
                 }
@@ -62,3 +53,30 @@ async def photo_recognition( * , file_url: str, task_name: str, task_description
         print(f"ERROR: {ex}")
         return "False"
 
+async def text_recognition(*, task_name: str, task_description: str, user_text: str) -> str:
+
+    formated_prompt = TEXT_PROMT.format(
+        task_name=task_name,
+        task_description=task_description,
+        user_text=user_text,
+        
+    )
+
+    try:
+        completion = await text_client.chat.completions.create(
+            model="google/gemini-2.5-flash-preview-09-2025",
+            messages=[
+                {
+                    "role":"user",
+                    "content":[
+                        {"type":"text", "text":formated_prompt},
+                    ]
+                }
+            ]
+        )
+        return completion.choices[0].message.content.strip()
+    
+    except Exception as ex:
+        print(f"ERROR : {ex}")
+        return "False"
+    

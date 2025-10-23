@@ -20,7 +20,8 @@ class DatabaseConfig(BaseConfig):
 
 class BotConfig(BaseConfig):
     BOT_TOKEN: str
-    AI_TOKEN: str
+    AI_IMAGE_TOKEN: str
+    AI_TEXT_TOKEN: str
 
 
 class Config(BaseSettings):

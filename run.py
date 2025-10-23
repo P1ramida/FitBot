@@ -1,15 +1,15 @@
-import os
 import asyncio
+import os
 
-from dotenv import load_dotenv
-from aiogram import Dispatcher, Bot
-from app.handlers import router
+from aiogram import Bot, Dispatcher
 
 from app.database.core import get_tasks
+from app.handlers import router
 
-load_dotenv(override=True)
+from app.config import CONFIG
 
-BOT_TOKEN = os.getenv("BOT_TOKEN")
+BOT_TOKEN = CONFIG.bot.BOT_TOKEN
+
 bot = Bot(token=BOT_TOKEN)
 
 

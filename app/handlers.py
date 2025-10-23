@@ -1,35 +1,39 @@
-from datetime import datetime
-
 from aiogram import Bot
 from aiogram import Router, F
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.types import Message, CallbackQuery
 
 import app.keyboards as kb
 
-from .ai import photo_recognition
+from .ai import photo_recognition, text_recognition
 from .database.core import (
     get_or_check_user,
     add_user,
     get_leaders,
     insert_completed_task,
-    check_completed_task
+    check_completed_task,
+    check_username,
 )
 from .texts import (
     WELCOME_TEXT,
     MAIN_MENU_TEXT,
     COMPLETE_REGISTRATION,
+    TASK_COMPLETE,
     generate_daily_tasks_text,
     generate_leaders_text,
 )
 
+from app.middlewares.UserMiddleWare import UserMiddleware
 
 router = Router()
-
+router.message.middleware(UserMiddleware())
+router.callback_query.middleware(UserMiddleware())
+group_id = -1003141374403
 
 class Register(StatesGroup):
+    username = State()
     weight = State()
     height = State()
     age = State()
@@ -74,8 +78,26 @@ async def check_registration(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "start_register")
 async def start_registration(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(Register.weight)
-    await callback.message.answer("Введите свой вес")
+    await state.set_state(Register.username)
+    await callback.message.answer("Придумайте себе никнейм 😊")
+    
+
+@router.message(Register.username)
+async def get_username(message: Message, state: FSMContext):
+    try:
+        username = str(message.text)
+        if len(username) < 8:
+            await message.answer("Придумайте прозвище длиною более 8 символов 😊")
+            return
+        if await check_username(user_name=message.text) == True:
+            await message.answer("Такой нинейм уже занят, придумайте другой пожалуйста 😊")
+            return
+        
+        await state.update_data(username=message.text)
+        await state.set_state(Register.weight)
+        await message.answer("Введите свой вес")
+    except ValueError:
+        await message.answer("Пожалуйста введите своё прозвище текстом 😊")
 
 
 @router.message(Register.weight)
@@ -130,9 +152,9 @@ async def get_gender(callback: CallbackQuery, state: FSMContext):
     await state.update_data(gender=gender_value)
     await state.set_state(Register.goal)
     await callback.message.answer(
-        "Выбирите цель марафона 😎", reply_markup=kb.goal_buttons
+        "Выберите цель марафона 😎", reply_markup=kb.goal_buttons###
     )
-
+  
 
 @router.callback_query(Register.goal, F.data.startswith("goal_"))
 async def get_goal(callback: CallbackQuery, state: FSMContext):
@@ -148,7 +170,6 @@ async def get_goal(callback: CallbackQuery, state: FSMContext):
     )
     new_user_result = await get_or_check_user(telegram_id=callback.from_user.id)
     await state.clear()
-    await state.update_data(user=new_user_result.get("user"))
 
 
 @router.callback_query(F.data == "back_to_main_menu")
@@ -164,8 +185,7 @@ async def get_raiting(callback: CallbackQuery, bot: Bot):
     leaders_data = await get_leaders()
     leaders = []
     for leader in leaders_data:
-        user = await bot.get_chat(leader.get("telegram_id"))
-        leaders.append(f"@{user.username} - {leader.get("points")}")
+        leaders.append(f"{leader.get('username')} - {leader.get('points')}")
 
     await callback.message.edit_text(
         generate_leaders_text(leaders), reply_markup=kb.main_menu_buttons
@@ -181,34 +201,24 @@ async def user_quest(callback: CallbackQuery, state: FSMContext):
 
 
 @router.callback_query(F.data.startswith("task_"))
-async def processing_tasks(callback: CallbackQuery, state: FSMContext):
+async def processing_tasks(callback: CallbackQuery, state: FSMContext, user: dict):
     tasks = callback.bot.tasks
     task_id = int(callback.data.removeprefix("task_"))
     task = tasks[task_id]
 
-
-    test_data = await state.get_data()
-    if test_data.get("user") == None:
-        user_result = await get_or_check_user(telegram_id=callback.from_user.id)
-        await state.update_data(user=user_result.get("user"))
-
-    user = (await state.get_data()).get("user")
-
-    check_task_status = await check_completed_task(task_id=task_id, user_id=user.get("id"))
-    if check_task_status == True:
-        await callback.message.answer("""
-🔔 Ты уже выполнил(а) эту задачу сегодня!
-Отличная работа! 💪 Не забывай возвращаться завтра — ежедневный прогресс приносит большие результаты! 🚀😉
-""", reply_markup=kb.main_menu_buttons)
+    check_task_status = await check_completed_task(task_id=task_id, user_id=user['id'])
+    if check_task_status:
+        await callback.message.answer(TASK_COMPLETE, reply_markup=kb.main_menu_buttons)
         await state.clear()
         return
-
 
     await state.update_data(
         task_id=task_id,
         task_name=task.get("name"),
         task_description=task.get("description"),
         task_points=task.get("points"),
+        task_bot_answer=task.get("bot_answer"),
+        user=user
     )
 
     bot_answer = task.get("bot_answer")
@@ -245,6 +255,8 @@ async def photo_task(message: Message, bot: Bot, state: FSMContext):
         task_name=task_name,
         task_description=task_description,
         goal=user.get("goal"),
+        age=user.get("age"),
+        weight=user.get("weight"),
     )
     
     if result == "False":
@@ -252,10 +264,46 @@ async def photo_task(message: Message, bot: Bot, state: FSMContext):
         return
 
     await insert_completed_task(u_id=user_id, t_id=task_id, adding_points=task_points)
-    await message.answer(result, reply_markup=kb.main_menu_buttons, parse_mode="Markdown")
+    await message.answer(result, reply_markup=kb.main_menu_buttons)
     await state.clear()
     return
 
 @router.message(TaskStates.waiting_for_text)
 async def text_task(message: Message, bot: Bot, state: FSMContext):
-    pass
+    if not message.text:
+        await message.answer("Пожалуйста напишите текстом 😊")
+        return
+    await message.answer("Обработка вашего ответа началась...⏳")
+    
+    data = await state.get_data()
+    user = data.get("user")
+    task_description = data.get("task_description")
+    task_name = data.get("task_name")
+    task_id = data.get("task_id")
+    task_points = data.get("task_points")
+    user_id = user.get("id")
+
+    result = await text_recognition(task_name=task_name, task_description=task_description, user_text=message.text)
+
+    if result == "False":
+        await message.answer("Текст не соответствует заданию, попробуйте ввести что-то другое ☺️")
+        return
+    await insert_completed_task(u_id=user_id, t_id=task_id, adding_points=task_points)
+    await message.answer(result, reply_markup=kb.main_menu_buttons)
+    await state.clear()
+    return
+
+
+@router.callback_query(F.data == 'user_helpers')
+async def add_user_to_group(callback: CallbackQuery, state: FSMContext, bot: Bot):
+    try:
+        result = await bot.create_chat_invite_link(
+            chat_id=group_id,
+            member_limit=1,
+            name='Приглашение от бота'
+        )
+        await callback.message.answer(f"✅ Ваша ссылка на приглашение {result.invite_link}")
+        await bot.send_message(group_id, "Добро пожаловать !")
+    
+    except Exception as ex:
+        print(ex)

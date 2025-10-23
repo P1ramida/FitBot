@@ -36,7 +36,7 @@ gender_buttons = InlineKeyboardMarkup(
     inline_keyboard=[
         [
             InlineKeyboardButton(text='♂️ Мужчина', callback_data='gender_1'),
-            InlineKeyboardButton(text='♀️ Женищна', callback_data='gender_2')
+            InlineKeyboardButton(text='♀️ Женщина', callback_data='gender_2')
         ]
     ]
 )
@@ -47,6 +47,7 @@ main_menu_buttons = InlineKeyboardMarkup(
         [InlineKeyboardButton(text="🏆 Достижения", callback_data="user_achive")],
         [InlineKeyboardButton(text="📊 Рейтинг", callback_data="user_raiting")],
         [InlineKeyboardButton(text="📒 Инструкции", callback_data="user_instruction")],
+        [InlineKeyboardButton(text="✉️ Связь с куратором", callback_data="user_helpers")],
     ]
 )
 
